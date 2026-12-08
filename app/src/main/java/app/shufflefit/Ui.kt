@@ -25,6 +25,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -264,10 +267,28 @@ private fun PreviewScreen(plan: List<PlanItem>, onItems: (List<PlanItem>) -> Uni
     val cfg = effectiveConfig(st.cfg, st.back)
     val session = remember(plan, cfg) { Planner.build(cfg, plan) }
     val needs = remember(session) { Planner.needs(session.items, session.steps) }
+    val ticked = remember { mutableStateMapOf<String, Boolean>() }
+    var askStart by remember { mutableStateOf(false) }
+    val missing = needs.filter { ticked[it.label] != true }
     val ctx = LocalContext.current
     val start = { WorkoutEngine.start(ctx, session.steps, cfg) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> start() }
+    val go = {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) launcher.launch(Manifest.permission.POST_NOTIFICATIONS) else start()
+    }
     BackHandler { onClose() }
+
+    if (askStart) {
+        AlertDialog(
+            onDismissRequest = { askStart = false },
+            title = { Text("Everything ready?") },
+            text = { Text("Not ticked yet: ${missing.joinToString(", ") { it.label }}. Fetching gear mid-workout eats into your time.") },
+            confirmButton = { TextButton(onClick = { askStart = false; go() }) { Text("Start anyway") } },
+            dismissButton = { TextButton(onClick = { askStart = false }) { Text("Go back") } },
+        )
+    }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -285,10 +306,17 @@ private fun PreviewScreen(plan: List<PlanItem>, onItems: (List<PlanItem>) -> Uni
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("HAVE READY", color = ColAccent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             needs.forEach { n ->
-                                Column {
-                                    Text(n.label, fontWeight = FontWeight.SemiBold)
-                                    val shown = n.usedIn.take(3).joinToString(", ") + if (n.usedIn.size > 3) " +${n.usedIn.size - 3}" else ""
-                                    Text(shown, color = ColMuted, fontSize = 12.sp)
+                                val on = ticked[n.label] == true
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { ticked[n.label] = !on },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(checked = on, onCheckedChange = { ticked[n.label] = it })
+                                    Column(Modifier.weight(1f)) {
+                                        Text(n.label, fontWeight = FontWeight.SemiBold)
+                                        val shown = n.usedIn.take(3).joinToString(", ") + if (n.usedIn.size > 3) " +${n.usedIn.size - 3}" else ""
+                                        Text(shown, color = ColMuted, fontSize = 12.sp)
+                                    }
                                 }
                             }
                         }
@@ -325,11 +353,7 @@ private fun PreviewScreen(plan: List<PlanItem>, onItems: (List<PlanItem>) -> Uni
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = { onItems(Planner.plan(cfg, st.lastIds)) }, Modifier.weight(1f).height(52.dp)) { Text("Shuffle again") }
             Button(
-                onClick = {
-                    if (Build.VERSION.SDK_INT >= 33 &&
-                        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    ) launcher.launch(Manifest.permission.POST_NOTIFICATIONS) else start()
-                },
+                onClick = { if (missing.isNotEmpty()) askStart = true else go() },
                 Modifier.weight(1f).height(52.dp),
                 enabled = plan.isNotEmpty(),
             ) { Text("Start", fontWeight = FontWeight.Bold) }
