@@ -13,7 +13,7 @@ A simple personal workout timer for Android (Kotlin + Jetpack Compose). No video
 - `tools/exercises.mjs` – authoring script that generates `app/src/main/assets/exercises.json`
 - `tools/make_sounds.py` – synthesizes the cue sounds in `app/src/main/res/raw`
 - `preview/` – browser contact sheet of the animations (`python3 -m http.server`, open `preview/`)
-- `docs/privacy.html` – privacy policy (for the Play Store listing)
+- `docs/privacy.html` – privacy policy for the Play Store listing; `docs/PLAY_STORE.md` – step-by-step Play Console guide
 
 ## Build
 Needs JDK 17 and the Android SDK (set `sdk.dir` in `local.properties`).

@@ -263,6 +263,7 @@ private fun PreviewScreen(plan: List<PlanItem>, onItems: (List<PlanItem>) -> Uni
     val st = App.state
     val cfg = effectiveConfig(st.cfg, st.back)
     val session = remember(plan, cfg) { Planner.build(cfg, plan) }
+    val needs = remember(session) { Planner.needs(session.items, session.steps) }
     val ctx = LocalContext.current
     val start = { WorkoutEngine.start(ctx, session.steps, cfg) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> start() }
@@ -278,6 +279,22 @@ private fun PreviewScreen(plan: List<PlanItem>, onItems: (List<PlanItem>) -> Uni
             Text("Nothing matches your filters. Loosen the equipment, focus or spine settings.", color = ColMuted, modifier = Modifier.padding(24.dp))
         }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (needs.isNotEmpty()) {
+                item(key = "needs") {
+                    Card(Modifier.fillMaxWidth().padding(top = 4.dp), colors = CardDefaults.cardColors(containerColor = ColCard)) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("HAVE READY", color = ColAccent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            needs.forEach { n ->
+                                Column {
+                                    Text(n.label, fontWeight = FontWeight.SemiBold)
+                                    val shown = n.usedIn.take(3).joinToString(", ") + if (n.usedIn.size > 3) " +${n.usedIn.size - 3}" else ""
+                                    Text(shown, color = ColMuted, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             val groups = plan.withIndex().groupBy { it.value.phase }
             groups.forEach { (phase, list) ->
                 item(key = "h-$phase") {

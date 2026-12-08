@@ -22,6 +22,9 @@ class Step(
     val index: Int = 0,
 )
 
+/** One piece of gear to have ready, and the exercises that use it. */
+class Need(val label: String, val usedIn: List<String>)
+
 class Session(val items: List<PlanItem>, val steps: List<Step>) {
     val totalSeconds: Int get() = steps.sumOf { it.seconds }
     val exerciseCount: Int get() = items.size
@@ -187,4 +190,24 @@ object Planner {
     }
 
     fun build(cfg: Config, items: List<PlanItem>) = Session(items, steps(cfg, items))
+
+    /** Gear needed anywhere in the session, so nothing has to be fetched mid-workout. */
+    fun needs(items: List<PlanItem>, steps: List<Step>): List<Need> {
+        val order = listOf("Exercise mat", "Dumbbells", "Back extension bench", "Strap or towel", "Free wall space", "Water bottle")
+        val used = order.associateWith { mutableListOf<String>() }
+        fun add(label: String, e: Exercise) {
+            val l = used.getValue(label)
+            if (e.name !in l) l += e.name
+        }
+        for (item in items) {
+            val e = item.exercise
+            if (e.floor || e.anim.props.any { it.k == "mat" }) add("Exercise mat", e)
+            if ("dumbbell" in e.equip) add("Dumbbells", e)
+            if ("bench" in e.equip || e.anim.props.any { it.k == "bench" }) add("Back extension bench", e)
+            if (e.anim.strap) add("Strap or towel", e)
+            if (e.anim.props.any { it.k == "wall" }) add("Free wall space", e)
+        }
+        if (steps.any { it.kind == Kind.HYDRATE }) used.getValue("Water bottle") += "Water breaks"
+        return order.mapNotNull { label -> used.getValue(label).takeIf { it.isNotEmpty() }?.let { Need(label, it) } }
+    }
 }
