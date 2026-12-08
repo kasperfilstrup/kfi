@@ -6,7 +6,7 @@ A simple personal workout timer for Android (Kotlin + Jetpack Compose). No video
 - Configurable work, rest and hydration breaks; the rest screen shows the next exercise
 - Start / end sounds and a 3-2-1 countdown, spoken cues, vibration
 - Daily back check-in (good / stiff / flare) that adapts the session
-- 46 exercises, mostly bodyweight, plus dumbbells and a 45° back-extension bench
+- 60 exercises, mostly bodyweight, plus optional dumbbells, kettlebell, sandbag and a 45° back-extension bench
 
 ## Layout
 - `app/` – the Android app (`app.shufflefit`)

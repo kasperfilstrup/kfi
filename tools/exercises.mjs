@@ -5,7 +5,7 @@
 //   phases : which block(s) an exercise can appear in: warmup | main | cooldown
 //   impact : 0 none, 1 low (marching), 2 high (jumping)
 //   spine  : movements that load the spine and can be switched off: flex | ext | twist | hinge
-//   equip  : dumbbell | bench
+//   equip  : dumbbell | bench | kettlebell | sandbag
 //   floor  : needs getting down to the floor
 //   mode   : time (work for the set duration) | hold (static hold; sides=true => switch halfway)
 import fs from 'node:fs';
@@ -40,6 +40,7 @@ function ex(id, name, phases, group, m, anim) {
     anim: {
       period: anim.period ?? 3, bendArm: anim.bendArm ?? -1, bendLeg: anim.bendLeg ?? 1,
       db: !!anim.db, strap: !!anim.strap, props: anim.props || [],
+      ...(anim.load ? { load: anim.load } : {}), ...(anim.lo ? { lo: anim.lo } : {}),
       cam: anim.cam ?? (m.floor ? FLOOR_CAM : STAND_CAM), poses: anim.poses,
     },
   });
@@ -294,6 +295,108 @@ ex('thruster', 'Dumbbell squat and press', 'main', 'full', { equip: ['dumbbell']
     cue: 'Hold your body in one straight line from head to heels. Breathe.',
     tips: ['Do not lift higher than a straight line'] },
     { ...bench, poses: [top, { ...top, t: 44, hd: 39 }] });
+}
+
+// ================================================================== MAIN: kettlebell (8-10 kg)
+{
+  const KB = { equip: ['kettlebell'] };
+  const top = STAND({ hn: [0.54, 1.22] });
+  const bottom = { h: [-0.3, 0.82], t: 22, hd: 12, fn: F(0), hn: [-0.08, 0.6] };
+  ex('kbswing', 'Kettlebell swing', 'main', 'full', { ...KB, level: 3, spine: ['hinge'],
+    cue: 'Hike the bell back between your legs, then snap your hips forward and let it float to chest height.',
+    tips: ['It is a hip snap, not an arm lift', 'Flat back, soft knees', 'Stop if your back complains'] },
+    { period: 2.4, load: 'kb', poses: [top, bottom] });
+  ex('kbgoblet', 'Kettlebell goblet squat', 'main', 'lower', { ...KB, level: 2,
+    cue: 'Hold the bell by the horns at your chest. Sit down between your hips, stand tall.',
+    tips: ['Elbows inside your knees', 'Chest proud'] },
+    { period: 3, load: 'kb', lo: [0, -0.1], poses: [
+      STAND({ hn: [0.17, 1.2] }),
+      { h: [-0.3, 0.48], t: 70, hd: 72, fn: F(0), hn: [0.1, 0.84] }] });
+  ex('kbpress', 'Kettlebell single-arm press', 'main', 'upper', { ...KB, level: 2, sides: true,
+    cue: 'Bell racked at your shoulder. Press straight up, ribs down. Switch arms halfway.',
+    tips: ['Squeeze your glutes to stay tall', 'Do not lean back'] },
+    { period: 3.4, load: 'kb', lo: [-0.07, 0], cam: TALL_CAM, poses: [
+      STAND({ hn: [0.12, 1.36], hf: [0.03, 0.84] }),
+      STAND({ hn: [0.03, 1.96], hf: [0.03, 0.84] })] });
+  const rowBase = { h: [-0.28, 0.84], t: 25, hd: 8, fn: F(0), hf: [-0.05, 0.58] };
+  ex('kbrow', 'Kettlebell single-arm row', 'main', 'upper', { ...KB, level: 2, sides: true, spine: ['hinge'],
+    cue: 'Hinge forward with a flat back, free hand on your thigh. Row the bell to your hip. Switch arms halfway.',
+    tips: ['Elbow brushes past your ribs', 'Keep your hips still'] },
+    { period: 3, load: 'kb', poses: [{ ...rowBase, hn: [0.17, 0.5] }, { ...rowBase, hn: [-0.05, 0.9] }] });
+  ex('kbrdl', 'Kettlebell Romanian deadlift', 'main', 'lower', { ...KB, level: 2, spine: ['hinge'],
+    cue: 'Bell in both hands. Push your hips back and slide it down your legs with a flat back.',
+    tips: ['Stop when you feel a hamstring stretch', 'Squeeze your glutes to stand'] },
+    { period: 3.6, load: 'kb', poses: [STAND({ hn: [0.1, 0.84] }), { h: [-0.32, 0.83], t: 15, hd: 8, fn: F(0), hn: [0.13, 0.47] }] });
+  {
+    const hand = (a) => [0.26 * cos(a), 1.52 + 0.2 * sin(a)];
+    ex('kbhalo', 'Kettlebell halo', 'main', 'upper', { ...KB, level: 2,
+      cue: 'Hold the bell upside down at chest height and circle it slowly around your head. Switch direction halfway.',
+      tips: ['Ribs down, do not lean back', 'Keep the bell close to your head'] },
+      { period: 5, load: 'kb', lo: [0, -0.11], cam: TALL_CAM, poses: [90, 45, 0, -45, -90, -135, 180, 135].map((a) => STAND({ hn: hand(a) })) });
+  }
+  {
+    const m = (x, y, a = -60) => [x, y, a];
+    const arms = { hn: [0.04, 0.84], hf: [0.0, 0.84] };
+    const A = STAND({ ...arms, fn: m(0.43, 0.47), ff: F(0) });
+    const B = STAND({ ...arms, fn: F(0), ff: m(0.43, 0.47) });
+    ex('kbsuitcase', 'Kettlebell suitcase march', 'main', 'core', { ...KB, level: 2, impact: 1, sides: true,
+      cue: 'Carry the bell at your side and march on the spot without leaning. Switch hands halfway.',
+      tips: ['Stand tall, do not tilt toward the bell', 'Knees only as high as is comfortable'] },
+      { period: 1.8, load: 'kb', poses: [A, B] });
+  }
+  {
+    const stand = STAND({ hn: [0.17, 1.18] });
+    const front = F(0.18), rear = [-0.5, 0.12, -60];
+    const mk = (n, f) => ({ h: [0, 0.6], t: 90, hd: 90, fn: n, ff: f, hn: [0.17, 1.18] });
+    ex('kbgobletlunge', 'Kettlebell goblet reverse lunge', 'main', 'lower', { ...KB, level: 3,
+      cue: 'Hold the bell at your chest. Step back, drop straight down, drive through your front heel.',
+      tips: ['Front knee over your ankle', 'Use a wall for balance if needed'] },
+      { period: 4.8, load: 'kb', lo: [0, -0.1], poses: [stand, mk(front, rear), stand, mk(rear, front)] });
+  }
+}
+
+// ================================================================== MAIN: sandbag (12-15 kg)
+{
+  const SB = { equip: ['sandbag'] };
+  const chest = STAND({ hn: [0.18, 1.15] });
+  ex('sbsquat', 'Sandbag front squat', 'main', 'lower', { ...SB, level: 2,
+    cue: 'Hug the bag to your chest. Sit back and down, then stand tall.',
+    tips: ['Elbows up and in', 'Weight in your heels'] },
+    { period: 3.2, load: 'sb', lo: [0.05, 0], poses: [
+      chest, { h: [-0.3, 0.48], t: 70, hd: 72, fn: F(0), hn: [0.1, 0.84] }] });
+  {
+    const m = (x, y, a = -60) => [x, y, a];
+    const A = { ...chest, fn: m(0.43, 0.47), ff: F(0) };
+    const B = { ...chest, fn: F(0), ff: m(0.43, 0.47) };
+    ex('sbmarch', 'Sandbag bear-hug march', 'main', 'core', { ...SB, level: 2, impact: 1,
+      cue: 'Hug the bag to your chest and march on the spot. Stay tall and brace your core.',
+      tips: ['Squeeze the bag to keep your ribs down', 'Slow down if you wobble'] },
+      { period: 1.8, load: 'sb', lo: [0.05, 0], poses: [A, B] });
+  }
+  {
+    const front = F(0.18), rear = [-0.5, 0.12, -60];
+    const mk = (n, f) => ({ h: [0, 0.6], t: 90, hd: 90, fn: n, ff: f, hn: [0.18, 1.15] });
+    ex('sblunge', 'Sandbag reverse lunge', 'main', 'lower', { ...SB, level: 3,
+      cue: 'Hold the bag at your chest. Step back, lower straight down, drive up through your front heel.',
+      tips: ['Tall chest', 'Hold a wall if you need balance'] },
+      { period: 4.8, load: 'sb', lo: [0.05, 0], poses: [chest, mk(front, rear), chest, mk(rear, front)] });
+  }
+  ex('sbdeadlift', 'Sandbag deadlift', 'main', 'lower', { ...SB, level: 2, spine: ['hinge'],
+    cue: 'Hold the bag at your thighs. Push your hips back, lower it along your shins with a flat back, then stand.',
+    tips: ['Keep the bag close', 'Stop where your back stays flat'] },
+    { period: 3.6, load: 'sb', lo: [0.08, 0], poses: [
+      STAND({ hn: [0.1, 0.84] }), { h: [-0.32, 0.83], t: 15, hd: 8, fn: F(0), hn: [0.14, 0.47] }] });
+  ex('sbbridge', 'Sandbag glute bridge', 'main', 'lower', { ...SB, level: 2, floor: true,
+    cue: 'Rest the bag on your hips. Drive up through your heels and squeeze your glutes.',
+    tips: ['Pause one second at the top', 'Ribs down, do not arch your back'] },
+    { period: 3, bendArm: 1, load: 'sb', lo: [0.05, 0.04], props: MAT, poses: [
+      { h: [0, 0.1], t: 180, hd: 180, hn: [0.0, 0.26], fn: F(0.38) }, bridgeUp({ hn: [-0.13, 0.52] })] });
+  ex('sbpress', 'Sandbag floor press', 'main', 'upper', { ...SB, level: 2, floor: true,
+    cue: 'Lie on your back, knees bent, bag on your chest. Press it straight up, lower until your elbows touch the floor.',
+    tips: ['Keep your lower back relaxed on the floor'] },
+    { period: 3.2, load: 'sb', props: MAT, poses: [
+      { h: [0, 0.1], t: 180, hd: 180, fn: F(0.38), hn: [-0.5, 0.66] },
+      { h: [0, 0.1], t: 180, hd: 180, fn: F(0.38), hn: [-0.5, 0.38] }] });
 }
 
 // ================================================================== WARM-UP: mobility

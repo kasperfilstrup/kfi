@@ -246,6 +246,8 @@ private fun PlanScreen(pad: PaddingValues, onPreview: (List<PlanItem>) -> Unit) 
 
         SectionCard("EQUIPMENT & IMPACT") {
             SwitchRow("Dumbbells", checked = cfg.dumbbells) { v -> st.update { it.copy(dumbbells = v) } }
+            SwitchRow("Kettlebell (8–10 kg)", checked = cfg.kettlebell) { v -> st.update { it.copy(kettlebell = v) } }
+            SwitchRow("Sandbag (12–15 kg)", checked = cfg.sandbag) { v -> st.update { it.copy(sandbag = v) } }
             SwitchRow("45° back-extension bench", checked = cfg.bench) { v -> st.update { it.copy(bench = v) } }
             SwitchRow("Low impact only", "No jumping", cfg.lowImpact) { v -> st.update { it.copy(lowImpact = v) } }
         }

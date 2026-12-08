@@ -52,6 +52,8 @@ object Planner {
             e.id !in cfg.blocked &&
             (cfg.dumbbells || "dumbbell" !in e.equip) &&
             (cfg.bench || "bench" !in e.equip) &&
+            (cfg.kettlebell || "kettlebell" !in e.equip) &&
+            (cfg.sandbag || "sandbag" !in e.equip) &&
             (!cfg.lowImpact || e.impact <= 1) &&
             e.spine.none { it in cfg.avoidSpine } &&
             (phase != "main" || focusOk(cfg.focus, e))
@@ -193,7 +195,7 @@ object Planner {
 
     /** Gear needed anywhere in the session, so nothing has to be fetched mid-workout. */
     fun needs(items: List<PlanItem>, steps: List<Step>): List<Need> {
-        val order = listOf("Exercise mat", "Dumbbells", "Back extension bench", "Strap or towel", "Free wall space", "Water bottle")
+        val order = listOf("Exercise mat", "Dumbbells", "Kettlebell (8–10 kg)", "Sandbag (12–15 kg)", "Back extension bench", "Strap or towel", "Free wall space", "Water bottle")
         val used = order.associateWith { mutableListOf<String>() }
         fun add(label: String, e: Exercise) {
             val l = used.getValue(label)
@@ -203,6 +205,8 @@ object Planner {
             val e = item.exercise
             if (e.floor || e.anim.props.any { it.k == "mat" }) add("Exercise mat", e)
             if ("dumbbell" in e.equip) add("Dumbbells", e)
+            if ("kettlebell" in e.equip) add("Kettlebell (8–10 kg)", e)
+            if ("sandbag" in e.equip) add("Sandbag (12–15 kg)", e)
             if ("bench" in e.equip || e.anim.props.any { it.k == "bench" }) add("Back extension bench", e)
             if (e.anim.strap) add("Strap or towel", e)
             if (e.anim.props.any { it.k == "wall" }) add("Free wall space", e)

@@ -16,6 +16,7 @@ class Prop(val k: String, val x: Float, val x0: Float, val x1: Float)
 class Anim(
     val period: Float, val bendArm: Int, val bendLeg: Int, val db: Boolean, val strap: Boolean,
     val props: List<Prop>, val cam: FloatArray, val poses: List<Pose>,
+    val load: String = "", val lo: FloatArray? = null,
 )
 
 class Exercise(
@@ -64,6 +65,8 @@ private fun parseAnim(o: JSONObject): Anim {
         },
         cam = o.getJSONArray("cam").floats(4),
         poses = List(poses.length()) { parsePose(poses.getJSONObject(it)) },
+        load = o.optString("load", ""),
+        lo = if (o.has("lo")) o.getJSONArray("lo").floats(2) else null,
     )
 }
 

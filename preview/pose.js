@@ -191,6 +191,41 @@ export function drawScene(ctx, W, H, anim, pose, opts = {}) {
     ctx.arc(X(hand[0]), Y(hand[1]), 0.05 * k, 0, Math.PI * 2);
     ctx.fill();
   };
+  // Loads: kettlebell (bell hangs along the forearm, or at a fixed offset `lo`) and sandbag
+  // (a flat oval centred between the hands, shifted by `lo`).
+  const kettlebell = (hand, elbow) => {
+    const lo = anim.lo;
+    let c;
+    if (lo) c = [hand[0] + lo[0], hand[1] + lo[1]];
+    else {
+      const dx = hand[0] - elbow[0], dy = hand[1] - elbow[1], d = Math.hypot(dx, dy) || 1;
+      c = [hand[0] + (dx / d) * 0.11, hand[1] + (dy / d) * 0.11];
+    }
+    // handle ring on the hand side of the bell, then the bell itself
+    const ux = hand[0] - c[0], uy = hand[1] - c[1], ul = Math.hypot(ux, uy) || 1;
+    const hc = [c[0] + (ux / ul) * 0.085, c[1] + (uy / ul) * 0.085];
+    ctx.strokeStyle = theme.accent;
+    ctx.lineWidth = 0.018 * k;
+    ctx.beginPath();
+    ctx.arc(X(hc[0]), Y(hc[1]), 0.045 * k, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = theme.accent;
+    ctx.beginPath();
+    ctx.arc(X(c[0]), Y(c[1]), 0.075 * k, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  const sandbag = () => {
+    const lo = anim.lo || [0, 0];
+    const cx = (j.near.hand[0] + j.far.hand[0]) / 2 + lo[0];
+    const cy = (j.near.hand[1] + j.far.hand[1]) / 2 + lo[1];
+    ctx.fillStyle = '#8a6a3c';
+    ctx.strokeStyle = '#c9a566';
+    ctx.lineWidth = 0.01 * k;
+    ctx.beginPath();
+    ctx.ellipse(X(cx), Y(cy), 0.2 * k, 0.1 * k, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  };
   drawLimbs(j.far, theme.far);
   if (anim.db) dumbbell(j.far.hand);
   ctx.strokeStyle = theme.fg;
@@ -213,6 +248,8 @@ export function drawScene(ctx, W, H, anim, pose, opts = {}) {
   ctx.beginPath();
   ctx.arc(X(j.head[0]), Y(j.head[1]), L.headR * k, 0, Math.PI * 2);
   ctx.stroke();
+  if (anim.load === 'sb') sandbag();
   drawLimbs(j.near, theme.fg);
   if (anim.db) dumbbell(j.near.hand);
+  if (anim.load === 'kb') kettlebell(j.near.hand, j.near.elbow);
 }

@@ -162,6 +162,36 @@ fun DrawScope.drawFigure(anim: Anim, pose: Pose, colors: FigureColors = FigureCo
         if (anim.db) drawCircle(colors.accent, radius = 0.05f * k, center = pt(hand))
     }
 
+    fun kettlebell(hand: FloatArray, elbow: FloatArray) {
+        val lo = anim.lo
+        val cx: Float
+        val cy: Float
+        if (lo != null) {
+            cx = hand[0] + lo[0]; cy = hand[1] + lo[1]
+        } else {
+            val ddx = hand[0] - elbow[0]
+            val ddy = hand[1] - elbow[1]
+            val d = hypot(ddx, ddy).let { if (it == 0f) 1f else it }
+            cx = hand[0] + ddx / d * 0.11f; cy = hand[1] + ddy / d * 0.11f
+        }
+        val ux = hand[0] - cx
+        val uy = hand[1] - cy
+        val ul = hypot(ux, uy).let { if (it == 0f) 1f else it }
+        val hcx = cx + ux / ul * 0.085f
+        val hcy = cy + uy / ul * 0.085f
+        drawCircle(colors.accent, radius = 0.045f * k, center = Offset(X(hcx), Y(hcy)), style = Stroke(width = 0.018f * k))
+        drawCircle(colors.accent, radius = 0.075f * k, center = Offset(X(cx), Y(cy)))
+    }
+    fun sandbag() {
+        val lo = anim.lo ?: floatArrayOf(0f, 0f)
+        val cx = (j.near.hand[0] + j.far.hand[0]) / 2f + lo[0]
+        val cy = (j.near.hand[1] + j.far.hand[1]) / 2f + lo[1]
+        val tl = Offset(X(cx) - 0.2f * k, Y(cy) - 0.1f * k)
+        val sz = Size(0.4f * k, 0.2f * k)
+        drawOval(Color(0xFF8A6A3C), tl, sz)
+        drawOval(Color(0xFFC9A566), tl, sz, style = Stroke(width = 0.01f * k))
+    }
+
     limbs(j.far, colors.far)
     dumbbell(j.far.hand)
 
@@ -175,6 +205,8 @@ fun DrawScope.drawFigure(anim: Anim, pose: Pose, colors: FigureColors = FigureCo
     }
     if (anim.strap) seg(j.near.hand, j.near.toe, colors.accent, 0.012f * k)
     drawCircle(colors.fg, radius = HEAD_R * k, center = pt(j.head), style = Stroke(width = lw))
+    if (anim.load == "sb") sandbag()
     limbs(j.near, colors.fg)
     dumbbell(j.near.hand)
+    if (anim.load == "kb") kettlebell(j.near.hand, j.near.elbow)
 }

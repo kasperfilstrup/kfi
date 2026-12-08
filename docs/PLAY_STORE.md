@@ -62,7 +62,7 @@ Required even for internal testing (check; you can keep it minimal). Use a conta
   - The rest screen shows what is coming next
   - Start and end sounds, a 3-2-1 countdown, spoken cues and vibration
   - A "how's your back today" check-in that makes the session gentler on stiff or sore days
-  - Mostly bodyweight, plus optional dumbbells and a back-extension bench
+  - Mostly bodyweight, plus optional dumbbells, kettlebell, sandbag and a back-extension bench
   - A list of equipment to have ready before you start
   - No accounts, no ads, no data collected
 

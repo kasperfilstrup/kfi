@@ -23,6 +23,8 @@ data class Config(
     val focus: String = "mixed", // mixed | core | upper | lower | cardio
     val dumbbells: Boolean = true,
     val bench: Boolean = true,
+    val kettlebell: Boolean = true,
+    val sandbag: Boolean = true,
     val lowImpact: Boolean = true,
     val avoidSpine: Set<String> = emptySet(), // flex | ext | twist | hinge
     val blocked: Set<String> = emptySet(),    // exercise ids the user never wants to see
@@ -37,6 +39,7 @@ data class Config(
             .putInt("hydrateEvery", hydrateEvery).putInt("hydrateSec", hydrateSec).putInt("holdSec", holdSec)
             .putString("focus", focus)
             .putBoolean("dumbbells", dumbbells).putBoolean("bench", bench).putBoolean("lowImpact", lowImpact)
+            .putBoolean("kettlebell", kettlebell).putBoolean("sandbag", sandbag)
             .putStringSet("avoidSpine", avoidSpine).putStringSet("blocked", blocked)
             .putBoolean("sound", sound).putBoolean("speech", speech).putBoolean("vibrate", vibrate)
             .apply()
@@ -52,6 +55,7 @@ data class Config(
                 hydrateSec = sp.getInt("hydrateSec", d.hydrateSec), holdSec = sp.getInt("holdSec", d.holdSec),
                 focus = sp.getString("focus", d.focus) ?: d.focus,
                 dumbbells = sp.getBoolean("dumbbells", d.dumbbells), bench = sp.getBoolean("bench", d.bench),
+                kettlebell = sp.getBoolean("kettlebell", d.kettlebell), sandbag = sp.getBoolean("sandbag", d.sandbag),
                 lowImpact = sp.getBoolean("lowImpact", d.lowImpact),
                 avoidSpine = (sp.getStringSet("avoidSpine", emptySet()) ?: emptySet()).toSet(),
                 blocked = (sp.getStringSet("blocked", emptySet()) ?: emptySet()).toSet(),
