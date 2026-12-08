@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ShuffleFit pose preview</title>
+<style>
+  body { margin: 0; background: #0a0e17; color: #cfd6e4; font: 14px system-ui, sans-serif; }
+  header { padding: 12px 16px; position: sticky; top: 0; background: #0a0e17ee; z-index: 2; }
+  .grid { display: flex; flex-wrap: wrap; gap: 12px; padding: 0 16px 24px; }
+  .card { background: #0f1420; border: 1px solid #1d2536; border-radius: 10px; padding: 8px; }
+  .card h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+  .card small { color: #7d89a3; }
+  canvas { display: block; border-radius: 6px; }
+  .strip { display: flex; gap: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <b>ShuffleFit pose preview</b> —
+  <a style="color:#ffb020" id="m1" href="?">animated</a> ·
+  <a style="color:#ffb020" id="m2" href="?strip=1">keyposes</a>
+  <small id="count"></small>
+  <small style="margin-left:12px">filter: <code>?only=id1,id2</code> · <code>?phase=cooldown</code></small>
+</header>
+<div class="grid" id="grid"></div>
+<script type="module">
+import { evalAnim, drawScene } from './pose.js';
+const q = new URLSearchParams(location.search);
+const strip = q.has('strip');
+const only = q.get('only')?.split(',');
+const phase = q.get('phase');
+const data = await (await fetch('../app/src/main/assets/exercises.json')).json();
+let list = data.exercises;
+if (only) list = list.filter((e) => only.includes(e.id));
+if (phase) list = list.filter((e) => e.phases.includes(phase));
+document.getElementById('count').textContent = ` ${list.length} exercises`;
+const grid = document.getElementById('grid');
+const W = strip ? 210 : 360;
+const anims = [];
+for (const e of list) {
+  const cam = e.anim.cam || [-1.1, -0.12, 2.2, 1.82];
+  const H = Math.round((W * cam[3]) / cam[2]);
+  e.H = H;
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `<h3>${e.name} <small>${e.phases.join('+')}/${e.group}${e.mode === 'hold' ? ' · hold' : ''}</small></h3>`;
+  if (strip) {
+    const row = document.createElement('div');
+    row.className = 'strip';
+    const n = e.anim.poses.length;
+    e.anim.poses.forEach((p, i) => {
+      const c = document.createElement('canvas');
+      c.width = W; c.height = H;
+      // time at the start of pose i
+      const w = e.anim.poses.map((x) => x.d ?? 1), sum = w.reduce((a, b) => a + b, 0);
+      const t0 = (w.slice(0, i).reduce((a, b) => a + b, 0) / sum) * e.anim.period;
+      drawScene(c.getContext('2d'), W, H, e.anim, evalAnim(e.anim, t0 + 1e-6));
+      row.appendChild(c);
+    });
+    card.appendChild(row);
+  } else {
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    card.appendChild(c);
+    anims.push({ e, ctx: c.getContext('2d') });
+  }
+  grid.appendChild(card);
+}
+if (!strip) {
+  const tick = (ms) => {
+    for (const a of anims) drawScene(a.ctx, W, a.e.H, a.e.anim, evalAnim(a.e.anim, ms / 1000));
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
