@@ -69,10 +69,10 @@ Required even for internal testing (check; you can keep it minimal). Use a conta
   Not medical advice. Talk to a physiotherapist or doctor before exercising with a medical condition.
   ```
 - **App category:** Health & Fitness. **Tags:** optional.
-- **Graphics:**
-  - App icon: 512 × 512 PNG, 32-bit, no transparency needed.
-  - Feature graphic: 1024 × 500 PNG or JPG.
-  - Phone screenshots: at least 2 (up to 8), 16:9 to 9:16, 320–3840 px on a side. Take them from the emulator: `adb exec-out screencap -p > shot.png`.
+- **Graphics** (ready in `store/`):
+  - App icon: `store/icon-512.png` (512 × 512 PNG; source `icon-512.svg`).
+  - Phone screenshots: `store/screenshot-1-plan.png` and `store/screenshot-2-workout.png` (1080 × 2160, exactly 2:1, the tallest Play allows). To retake them, run `adb shell wm size 1080x2160`, capture with `adb exec-out screencap -p`, then `adb shell wm size reset`.
+  - Feature graphic (1024 × 500 PNG or JPG): not made yet; Play asks for it on the store listing (check whether internal testing requires it).
 
 ## 4. Create the internal testing release
 1. **Testing → Internal testing → Testers** tab → Create email list (any name) → add the Google account you use on the Pixel → Save.

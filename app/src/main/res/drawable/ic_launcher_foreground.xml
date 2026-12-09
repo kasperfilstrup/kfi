@@ -7,12 +7,21 @@
     <path
         android:strokeColor="#FFB020"
         android:strokeWidth="5"
-        android:pathData="M54,27 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
-    <!-- body -->
+        android:pathData="M54,25 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
+    <!-- body and arms holding the bell -->
     <path
         android:strokeColor="#F3F5F9"
         android:strokeWidth="5"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M54,36 L54,62 M54,44 L38,54 M54,44 L70,54 M54,62 L43,84 M54,62 L65,84" />
+        android:pathData="M54,34 L54,60 M54,42 L69,54 M54,60 L43,84 M54,60 L65,84" />
+    <!-- kettlebell handle -->
+    <path
+        android:strokeColor="#FFB020"
+        android:strokeWidth="3"
+        android:pathData="M70,53 m-4.5,0 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0" />
+    <!-- kettlebell body -->
+    <path
+        android:fillColor="#FFB020"
+        android:pathData="M72,63 m-8,0 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0" />
 </vector>
