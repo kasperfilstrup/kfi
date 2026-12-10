@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="500" viewBox="0 0 1024 500">
+  <rect width="1024" height="500" fill="#0F1420"/>
+  <rect x="0" y="430" width="1024" height="3" fill="#2A3144"/>
+  <!-- figure swinging a kettlebell, scaled from the icon -->
+  <g transform="translate(95,25) scale(4.6)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="54" cy="25" r="7" stroke="#FFB020" stroke-width="5"/>
+    <path d="M54,34 L54,60 M54,42 L69,54 M54,60 L43,84 M54,60 L65,84" stroke="#F3F5F9" stroke-width="5"/>
+    <circle cx="70" cy="53" r="4.5" stroke="#FFB020" stroke-width="3"/>
+    <circle cx="72" cy="63" r="8" fill="#FFB020" stroke="none"/>
+  </g>
+  <text x="520" y="215" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="78" font-weight="700" fill="#F3F5F9">KFi</text>
+  <text x="520" y="295" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="62" font-weight="700" fill="#FFB020">Shuffle Fitness</text>
+  <text x="522" y="350" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="28" fill="#8A94AB">Shuffled home workouts</text>
+</svg>
