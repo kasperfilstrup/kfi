@@ -16,11 +16,12 @@ The plan is an **Internal testing** release with you as the only tester. That ne
 Play Console → **Create app**
 | Field | Answer |
 |---|---|
-| App name | `KFi - Shuffle Fitness` |
+| App name (*Navn på app*) | `KFi - Shuffle Fitness` |
+| Package name (*Pakkenavn*) | `app.shufflefit`, then click *Se tilgængelighed* / *Check availability*. It must match `applicationId` in `app/build.gradle.kts`, and it is permanent. If it is taken, pick another (e.g. `dk.kfi.shufflefit`), change `applicationId` in `app/build.gradle.kts` to match, and rebuild the bundle before uploading |
 | Default language | English (United States), or your choice |
 | App or game | App |
 | Free or paid | Free (this cannot be changed to paid later) |
-| Declarations | Tick developer program policies and US export laws |
+| Declarations (*Erklæringer*) | Tick developer program policies and US export laws, and accept the Play App Signing terms |
 
 ## 2. "Set up your app" tasks (Dashboard / Policy and programs → App content)
 Answer these truthfully; the values below match what the app does.
