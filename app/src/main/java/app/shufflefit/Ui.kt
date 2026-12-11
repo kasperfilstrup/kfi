@@ -384,8 +384,6 @@ private fun PreviewScreen(plan: List<PlanItem>, onItems: (List<PlanItem>) -> Uni
     val needs = remember(session) { Planner.needs(session.items, session.steps) }
     val ctx = LocalContext.current
     val gate = rememberNotifGate()
-    var naming by remember { mutableStateOf(false) }
-    val alreadySaved = st.favourites.any { it.items == Planner.refs(plan) }
     BackHandler { onClose() }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
@@ -393,9 +391,6 @@ private fun PreviewScreen(plan: List<PlanItem>, onItems: (List<PlanItem>) -> Uni
             TextButton(onClick = onClose) { Text("‹ Back") }
             Spacer(Modifier.weight(1f))
             Text("${plan.size} exercises · ${fmtMin(session.totalSeconds)}", color = ColMuted)
-            TextButton(onClick = { naming = true }, enabled = plan.isNotEmpty() && !alreadySaved) {
-                Text(if (alreadySaved) "★ Saved" else "☆ Save")
-            }
         }
         if (plan.isEmpty()) {
             Text("Nothing matches your filters. Loosen the equipment, focus or spine settings.", color = ColMuted, modifier = Modifier.padding(24.dp))
@@ -452,19 +447,6 @@ private fun PreviewScreen(plan: List<PlanItem>, onItems: (List<PlanItem>) -> Uni
                 enabled = plan.isNotEmpty(),
             ) { Text("Start", fontWeight = FontWeight.Bold) }
         }
-    }
-
-    if (naming) {
-        var name by remember {
-            mutableStateOf(FocusLabels.firstOrNull { it.first == st.cfg.focus }?.second ?: "Mixed")
-        }
-        AlertDialog(
-            onDismissRequest = { naming = false },
-            title = { Text("Save this workout") },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { st.addFavourite(name, Planner.refs(plan)); naming = false }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
-        )
     }
 }
 
@@ -580,9 +562,34 @@ private fun FinishView(run: RunState) {
             Spacer(Modifier.height(8.dp))
             FeltChips(entry)
             Text("Optional. You can also answer later in History.", color = ColMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            SaveFavouriteButton(entry, "Save this workout as a favourite")
         }
         Spacer(Modifier.height(28.dp))
         Button(onClick = { WorkoutEngine.clear() }, Modifier.fillMaxWidth().height(56.dp)) { Text("Done", fontWeight = FontWeight.Bold) }
+    }
+}
+
+/** Star button for a finished workout; opens a name dialog and saves the exercises that were actually done. */
+@Composable
+private fun SaveFavouriteButton(h: HistoryEntry, label: String) {
+    val st = App.state
+    val refs = remember(h) { h.refs() }
+    if (refs.isEmpty()) return
+    val saved = st.favourites.any { it.items == refs }
+    var naming by remember { mutableStateOf(false) }
+    TextButton(onClick = { naming = true }, enabled = !saved) { Text(if (saved) "★ Saved as favourite" else "☆ $label") }
+    if (naming) {
+        val fmtDay = remember { DateTimeFormatter.ofPattern("EEE d MMM") }
+        var name by remember {
+            mutableStateOf("${if (h.kind == "mobility") "Mobility" else "Workout"} · ${fmtDay.format(Instant.ofEpochMilli(h.ts).atZone(ZoneId.systemDefault()))}")
+        }
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text("Save as favourite") },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { st.addFavourite(name, refs); naming = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -674,6 +681,7 @@ private fun HistoryScreen(pad: PaddingValues) {
                     if (h.ids.isNotEmpty()) {
                         Text("Back", color = ColMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                         FeltChips(h)
+                        SaveFavouriteButton(h, "Save as favourite")
                     }
                 }
             }

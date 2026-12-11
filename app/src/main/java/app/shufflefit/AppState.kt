@@ -70,7 +70,15 @@ data class Config(
 data class HistoryEntry(
     val ts: Long, val seconds: Int, val exercises: Int, val kind: String, val early: Boolean,
     val ids: List<String> = emptyList(), val felt: String = "",
-)
+    val phases: List<String> = emptyList(), // parallel to ids; empty on entries saved by older versions
+) {
+    /** The exercises done, with their part of the session, ready to be saved as a favourite. */
+    fun refs(): List<ItemRef> = ids.mapIndexedNotNull { i, id ->
+        val e = Library.byId(id) ?: return@mapIndexedNotNull null
+        val phase = phases.getOrNull(i) ?: if ("main" in e.phases) "main" else e.phases.firstOrNull() ?: return@mapIndexedNotNull null
+        ItemRef(id, phase)
+    }
+}
 
 /** An exercise in a stored plan: just its id and which part of the session it belongs to. */
 data class ItemRef(val id: String, val phase: String)
@@ -120,6 +128,7 @@ class AppState(ctx: Context) {
                 o.getLong("ts"), o.getInt("sec"), o.getInt("n"), o.getString("kind"), o.optBoolean("early"),
                 ids = if (ids == null) emptyList() else List(ids.length()) { i -> ids.getString(i) },
                 felt = o.optString("felt", ""),
+                phases = o.optJSONArray("ph")?.let { a -> List(a.length()) { i -> a.getString(i) } } ?: emptyList(),
             )
         }
     }
@@ -129,7 +138,7 @@ class AppState(ctx: Context) {
         history.forEach {
             arr.put(
                 JSONObject().put("ts", it.ts).put("sec", it.seconds).put("n", it.exercises).put("kind", it.kind)
-                    .put("early", it.early).put("ids", JSONArray(it.ids)).put("felt", it.felt),
+                    .put("early", it.early).put("ids", JSONArray(it.ids)).put("felt", it.felt).put("ph", JSONArray(it.phases)),
             )
         }
         sp.edit().putString("history", arr.toString()).apply()

@@ -335,11 +335,12 @@ class Runner(
         val el = starts[index] + min(elapsedInStep(), steps[index].seconds.toFloat())
         finished = true
         job?.cancel()
-        val doneIds = steps.withIndex()
+        val done = steps.withIndex()
             .filter { (i, st) -> st.kind == Kind.WORK && i !in skipped && (!early || i < index) }
-            .map { it.value.exercise.id }
+            .map { it.value }
+        val doneIds = done.map { it.exercise.id }
         val kind = if (steps.any { it.phase == "main" }) "full" else "mobility"
-        App.state.addHistory(HistoryEntry(System.currentTimeMillis(), if (early) el.toInt() else total, doneIds.size, kind, early, doneIds))
+        App.state.addHistory(HistoryEntry(System.currentTimeMillis(), if (early) el.toInt() else total, doneIds.size, kind, early, doneIds, phases = done.map { it.phase }))
         App.state.clearRun()
         if (!early) {
             App.state.lastIds = steps.filter { it.kind == Kind.WORK && it.phase == "main" }.map { it.exercise.id }.toSet()
