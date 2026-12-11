@@ -59,7 +59,7 @@ class WorkoutService : Service() {
             stopSelf()
         }
         WorkoutEngine.runner = runner
-        runner.begin()
+        runner.begin(WorkoutEngine.pendingStart)
 
         scope.launch {
             WorkoutEngine.state.filterNotNull()

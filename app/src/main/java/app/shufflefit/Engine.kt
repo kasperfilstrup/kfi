@@ -44,10 +44,22 @@ object WorkoutEngine {
     internal var runner: Runner? = null
     internal var pending: Pair<List<Step>, Config>? = null
 
-    fun start(ctx: Context, steps: List<Step>, cfg: Config) {
+    internal var pendingStart = 0
+
+    /** Starts a workout, or with [startIndex] picks up a saved one at that step. */
+    fun start(ctx: Context, steps: List<Step>, cfg: Config, startIndex: Int = 0) {
         if (steps.isEmpty()) return
+        val from = startIndex.coerceIn(0, steps.lastIndex)
+        if (startIndex == 0) {
+            App.state.saveLastPlan(steps.filter { it.kind == Kind.WORK }.map { ItemRef(it.exercise.id, it.phase) })
+            App.state.beginRun(steps)
+        }
         pending = steps to cfg
-        state.value = RunState(steps, 0, steps[0].seconds.toFloat(), false, false, false, 0f, steps.sumOf { it.seconds })
+        pendingStart = from
+        state.value = RunState(
+            steps, from, steps[from].seconds.toFloat(), false, false, false,
+            steps.take(from).sumOf { it.seconds }.toFloat(), steps.sumOf { it.seconds },
+        )
         ContextCompat.startForegroundService(ctx, Intent(ctx, WorkoutService::class.java))
     }
 
@@ -55,6 +67,9 @@ object WorkoutEngine {
     fun skip() = runner?.skip()
     fun back() = runner?.back()
     fun stop() = runner?.stop()
+
+    /** Drops the exercise the screen is showing (the current one, or the one coming up during a break) and moves on. */
+    fun skipExercise() = runner?.skipExercise()
 
     fun clear() {
         runner?.release()
@@ -99,15 +114,23 @@ class Cues(private val ctx: Context, private val cfg: Config) {
         ids["done"] = pool.load(ctx, R.raw.done, 1)
         if (cfg.speech) {
             tts = TextToSpeech(ctx) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    tts?.language = Locale.getDefault()
-                    tts?.setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build(),
-                    )
-                    ttsReady = true
+                val t = tts
+                if (status == TextToSpeech.SUCCESS && t != null) {
+                    // The announcements are English, so always use an English voice, whatever the phone's language is.
+                    // If no English voice data is installed, stay silent rather than read English with a Danish voice.
+                    val english = listOf(Locale.US, Locale.UK, Locale.ENGLISH).firstOrNull {
+                        val r = t.isLanguageAvailable(it)
+                        r >= TextToSpeech.LANG_AVAILABLE && t.setLanguage(it) >= TextToSpeech.LANG_AVAILABLE
+                    }
+                    if (english != null) {
+                        t.setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build(),
+                        )
+                        ttsReady = true
+                    }
                 }
             }
         }
@@ -189,8 +212,8 @@ class Runner(
 
     private fun now() = SystemClock.elapsedRealtime()
 
-    fun begin() {
-        enter(0)
+    fun begin(from: Int = 0) {
+        enter(from.coerceIn(0, steps.lastIndex))
         job = scope.launch {
             while (isActive) {
                 tick()
@@ -199,9 +222,11 @@ class Runner(
         }
     }
 
-    private fun enter(i: Int) {
+    /** [trim] seconds are treated as already used up, so a break after a skipped exercise doesn't run in full. */
+    private fun enter(i: Int, trim: Int = 0) {
         index = i
-        stepStart = now()
+        stepStart = now() - trim * 1000L
+        App.state.markRun(i)
         if (paused) pausedAt = stepStart
         fired.fill(false)
         switched = false
@@ -290,14 +315,32 @@ class Runner(
 
     fun stop() = finish(true)
 
+    private val skipped = HashSet<Int>()
+
+    fun skipExercise() {
+        if (finished) return
+        // During get-ready, rest and water breaks the exercise on screen is the next one, i.e. the WORK step after this one.
+        val work = if (steps[index].kind == Kind.WORK) index else index + 1
+        if (work > steps.lastIndex) return
+        skipped += work
+        val after = work + 1
+        if (after > steps.lastIndex) { finish(false); return }
+        val s = steps[after]
+        // Keep a few seconds to take in "Next: ..." but don't make the user wait out a full rest, and never shorten a water break.
+        enter(after, if (s.kind == Kind.REST) max(0, s.seconds - 6) else 0)
+    }
+
     private fun finish(early: Boolean) {
         if (finished) return
         val el = starts[index] + min(elapsedInStep(), steps[index].seconds.toFloat())
         finished = true
         job?.cancel()
-        val doneCount = if (early) steps.take(index).count { it.kind == Kind.WORK } else steps.count { it.kind == Kind.WORK }
+        val doneIds = steps.withIndex()
+            .filter { (i, st) -> st.kind == Kind.WORK && i !in skipped && (!early || i < index) }
+            .map { it.value.exercise.id }
         val kind = if (steps.any { it.phase == "main" }) "full" else "mobility"
-        App.state.addHistory(HistoryEntry(System.currentTimeMillis(), if (early) el.toInt() else total, doneCount, kind, early))
+        App.state.addHistory(HistoryEntry(System.currentTimeMillis(), if (early) el.toInt() else total, doneIds.size, kind, early, doneIds))
+        App.state.clearRun()
         if (!early) {
             App.state.lastIds = steps.filter { it.kind == Kind.WORK && it.phase == "main" }.map { it.exercise.id }.toSet()
             cues.done()

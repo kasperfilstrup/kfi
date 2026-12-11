@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -50,6 +51,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -96,6 +98,36 @@ fun fmt(sec: Float): String {
 }
 
 private fun fmtMin(sec: Int): String = "${(sec + 30) / 60} min"
+
+private val FocusLabels = listOf("mixed" to "Mixed", "core" to "Core & back", "upper" to "Upper", "lower" to "Lower", "cardio" to "Full body & cardio")
+
+/** Runs [go] straight away, or after asking once for the notification permission the workout service needs. */
+@Composable
+private fun rememberNotifGate(): (() -> Unit) -> Unit {
+    val ctx = LocalContext.current
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+        pending?.invoke()
+        pending = null
+    }
+    return { go ->
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pending = go
+            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else go()
+    }
+}
+
+private fun ago(ms: Long): String {
+    val m = (System.currentTimeMillis() - ms) / 60000
+    return when {
+        m < 1 -> "just now"
+        m < 60 -> "$m min ago"
+        else -> "${m / 60} h ago"
+    }
+}
 
 // ------------------------------------------------------------------------------------------ root
 @Composable
@@ -200,12 +232,43 @@ private fun PlanScreen(pad: PaddingValues, onPreview: (List<PlanItem>) -> Unit) 
     val cfg = st.cfg
     val eff = effectiveConfig(cfg, st.back)
     val estimate = remember(eff) { Planner.build(eff, Planner.plan(eff, emptySet(), Random(1))).totalSeconds }
+    val flare = st.back == "flare"
+    val lastItems = remember(st.lastPlan, eff) { Planner.fromRefs(st.lastPlan, eff, flare) }
+    var deleting by remember { mutableStateOf<Favourite?>(null) }
 
     Column(
         Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("KFi - Shuffle Fitness", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+
+        st.savedRun?.let { ResumeCard(it) }
+
+        if (lastItems.isNotEmpty() || st.favourites.isNotEmpty()) {
+            SectionCard("QUICK START") {
+                if (lastItems.isNotEmpty()) {
+                    val secs = remember(lastItems, eff) { Planner.build(eff, lastItems).totalSeconds }
+                    Button(onClick = { onPreview(lastItems) }, Modifier.fillMaxWidth().height(48.dp)) {
+                        Text("Repeat last workout · ${fmtMin(secs)}", fontWeight = FontWeight.Bold)
+                    }
+                }
+                st.favourites.forEach { f ->
+                    val items = remember(f, eff) { Planner.fromRefs(f.items, eff, flare) }
+                    if (items.isNotEmpty()) {
+                        val secs = remember(items, eff) { Planner.build(eff, items).totalSeconds }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(onClick = { onPreview(items) }, Modifier.weight(1f).height(48.dp)) {
+                                Text("★ ${f.name} · ${fmtMin(secs)}", maxLines = 1)
+                            }
+                            TextButton(onClick = { deleting = f }) { Text("✕", color = ColMuted) }
+                        }
+                    }
+                }
+                if (flare) Text("Gentle day: the workout block is left out.", color = ColMuted, fontSize = 12.sp)
+            }
+        }
+
+        SoreFlagsCard()
 
         SectionCard("HOW'S YOUR BACK TODAY?") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -238,7 +301,7 @@ private fun PlanScreen(pad: PaddingValues, onPreview: (List<PlanItem>) -> Unit) 
 
         SectionCard("FOCUS") {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("mixed" to "Mixed", "core" to "Core & back", "upper" to "Upper", "lower" to "Lower", "cardio" to "Full body & cardio").forEach { (k, l) ->
+                FocusLabels.forEach { (k, l) ->
                     FilterChip(selected = cfg.focus == k, onClick = { st.update { it.copy(focus = k) } }, label = { Text(l) })
                 }
             }
@@ -257,6 +320,59 @@ private fun PlanScreen(pad: PaddingValues, onPreview: (List<PlanItem>) -> Unit) 
         }
         Spacer(Modifier.height(8.dp))
     }
+
+    deleting?.let { f ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete \"${f.name}\"?") },
+            confirmButton = { TextButton(onClick = { st.deleteFavourite(f.id); deleting = null }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
+        )
+    }
+}
+
+@Composable
+private fun ResumeCard(saved: SavedRun) {
+    val st = App.state
+    val ctx = LocalContext.current
+    val gate = rememberNotifGate()
+    // Restart the break before the exercise that was running, so there is time to get back in position.
+    val at = if (saved.steps[saved.index].kind == Kind.WORK && saved.index > 0) saved.index - 1 else saved.index
+    val cur = saved.steps[saved.index]
+    val total = saved.steps.count { it.kind == Kind.WORK }
+    val done = saved.steps.take(saved.index).count { it.kind == Kind.WORK }
+    val left = saved.steps.drop(at).sumOf { it.seconds }
+    SectionCard("UNFINISHED WORKOUT") {
+        Text("${Planner.phaseName[cur.phase]} · exercise ${(done + 1).coerceAtMost(total)} of $total", fontWeight = FontWeight.SemiBold)
+        Text("About ${fmtMin(left)} left · last active ${ago(saved.savedAt)}", color = ColMuted, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = { gate { WorkoutEngine.start(ctx, saved.steps, st.cfg, at) } },
+                Modifier.weight(1f).height(48.dp),
+            ) { Text("Resume", fontWeight = FontWeight.Bold) }
+            OutlinedButton(onClick = { st.clearRun() }, Modifier.weight(1f).height(48.dp)) { Text("Discard") }
+        }
+    }
+}
+
+@Composable
+private fun SoreFlagsCard() {
+    val st = App.state
+    val flags = st.soreFlags()
+    if (flags.isEmpty()) return
+    SectionCard("MAYBE HIDE THESE") {
+        Text("Your back was sore after most of the rated sessions that included these. Could be coincidence, so it's your call.", color = ColMuted, fontSize = 12.sp)
+        flags.forEach { f ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(f.exercise.name, fontWeight = FontWeight.SemiBold)
+                    Text("sore after ${f.sore} of ${f.rated} sessions", color = ColMuted, fontSize = 12.sp)
+                }
+                TextButton(onClick = { st.dismissFlag(f.exercise.id) }) { Text("Keep", color = ColMuted) }
+                TextButton(onClick = { st.update { c -> c.copy(blocked = c.blocked + f.exercise.id) } }) { Text("Hide") }
+            }
+        }
+    }
 }
 
 // ------------------------------------------------------------------------------------- preview
@@ -267,8 +383,9 @@ private fun PreviewScreen(plan: List<PlanItem>, onItems: (List<PlanItem>) -> Uni
     val session = remember(plan, cfg) { Planner.build(cfg, plan) }
     val needs = remember(session) { Planner.needs(session.items, session.steps) }
     val ctx = LocalContext.current
-    val start = { WorkoutEngine.start(ctx, session.steps, cfg) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> start() }
+    val gate = rememberNotifGate()
+    var naming by remember { mutableStateOf(false) }
+    val alreadySaved = st.favourites.any { it.items == Planner.refs(plan) }
     BackHandler { onClose() }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
@@ -276,6 +393,9 @@ private fun PreviewScreen(plan: List<PlanItem>, onItems: (List<PlanItem>) -> Uni
             TextButton(onClick = onClose) { Text("‹ Back") }
             Spacer(Modifier.weight(1f))
             Text("${plan.size} exercises · ${fmtMin(session.totalSeconds)}", color = ColMuted)
+            TextButton(onClick = { naming = true }, enabled = plan.isNotEmpty() && !alreadySaved) {
+                Text(if (alreadySaved) "★ Saved" else "☆ Save")
+            }
         }
         if (plan.isEmpty()) {
             Text("Nothing matches your filters. Loosen the equipment, focus or spine settings.", color = ColMuted, modifier = Modifier.padding(24.dp))
@@ -327,15 +447,24 @@ private fun PreviewScreen(plan: List<PlanItem>, onItems: (List<PlanItem>) -> Uni
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = { onItems(Planner.plan(cfg, st.lastIds)) }, Modifier.weight(1f).height(52.dp)) { Text("Shuffle again") }
             Button(
-                onClick = {
-                    if (Build.VERSION.SDK_INT >= 33 &&
-                        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    ) launcher.launch(Manifest.permission.POST_NOTIFICATIONS) else start()
-                },
+                onClick = { gate { WorkoutEngine.start(ctx, session.steps, cfg) } },
                 Modifier.weight(1f).height(52.dp),
                 enabled = plan.isNotEmpty(),
             ) { Text("Start", fontWeight = FontWeight.Bold) }
         }
+    }
+
+    if (naming) {
+        var name by remember {
+            mutableStateOf(FocusLabels.firstOrNull { it.first == st.cfg.focus }?.second ?: "Mixed")
+        }
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text("Save this workout") },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { st.addFavourite(name, Planner.refs(plan)); naming = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -348,6 +477,9 @@ private fun WorkoutScreen(run: RunState) {
         onDispose { view.keepScreenOn = false }
     }
     var confirm by remember { mutableStateOf(false) }
+    val app = App.state
+    var hidden by remember { mutableStateOf<Pair<String, String>?>(null) }
+    LaunchedEffect(hidden) { if (hidden != null) { delay(6000); hidden = null } }
     BackHandler(enabled = !run.finished) { confirm = true }
 
     if (run.finished) {
@@ -396,7 +528,24 @@ private fun WorkoutScreen(run: RunState) {
             }
             OutlinedButton(onClick = { WorkoutEngine.skip() }, Modifier.weight(1f).height(52.dp)) { Text("▶▶") }
         }
-        TextButton(onClick = { confirm = true }) { Text("End workout", color = ColMuted) }
+        hidden?.let { (id, name) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Hidden: $name", color = ColWater, fontSize = 13.sp)
+                TextButton(onClick = { app.update { c -> c.copy(blocked = c.blocked - id) }; hidden = null }) { Text("Undo") }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = { WorkoutEngine.skipExercise() }) {
+                Text(if (st.kind == Kind.WORK) "Skip exercise" else "Skip next one", color = ColMuted, fontSize = 13.sp)
+            }
+            TextButton(onClick = {
+                val e = st.exercise
+                app.update { c -> c.copy(blocked = c.blocked + e.id) }
+                hidden = e.id to e.name
+                WorkoutEngine.skipExercise()
+            }) { Text("Never show again", color = ColMuted, fontSize = 13.sp) }
+            TextButton(onClick = { confirm = true }) { Text("End workout", color = ColMuted, fontSize = 13.sp) }
+        }
     }
 
     if (confirm) {
@@ -412,19 +561,37 @@ private fun WorkoutScreen(run: RunState) {
 
 @Composable
 private fun FinishView(run: RunState) {
-    val done = if (run.endedEarly) run.steps.take(run.index).count { it.kind == Kind.WORK } else run.steps.count { it.kind == Kind.WORK }
+    val st = App.state
+    val entry = st.history.lastOrNull()
+    val done = entry?.exercises ?: run.steps.count { it.kind == Kind.WORK }
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(if (run.endedEarly) "Workout ended" else "Nice work!", fontSize = 36.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        Text("${fmt(run.elapsedTotal)} · $done exercises", color = ColMuted, fontSize = 18.sp)
+        Text("${fmt(run.elapsedTotal)} · $done ${if (done == 1) "exercise" else "exercises"}", color = ColMuted, fontSize = 18.sp)
         Spacer(Modifier.height(4.dp))
-        val streak = App.state.streakDays()
+        val streak = st.streakDays()
         if (streak > 0) Text("$streak day streak", color = ColAccent, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(32.dp))
+        if (entry != null && entry.ids.isNotEmpty()) {
+            Spacer(Modifier.height(28.dp))
+            Text("How did your back feel?", fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            FeltChips(entry)
+            Text("Optional. You can also answer later in History.", color = ColMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        }
+        Spacer(Modifier.height(28.dp))
         Button(onClick = { WorkoutEngine.clear() }, Modifier.fillMaxWidth().height(56.dp)) { Text("Done", fontWeight = FontWeight.Bold) }
+    }
+}
+
+@Composable
+private fun FeltChips(h: HistoryEntry) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("good" to "Good", "soso" to "So-so", "sore" to "Sore").forEach { (k, l) ->
+            FilterChip(selected = h.felt == k, onClick = { App.state.setFelt(h.ts, k) }, label = { Text(l) })
+        }
     }
 }
 
@@ -482,23 +649,32 @@ private fun HistoryScreen(pad: PaddingValues) {
         item {
             Text("History", fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
+            SoreFlagsCard()
+            Spacer(Modifier.height(8.dp))
             SectionCard("STREAK") {
-                Text("${st.streakDays()} days", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                val streak = st.streakDays()
+                Text("$streak ${if (streak == 1) "day" else "days"}", fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 Text("${st.history.size} sessions · ${st.history.sumOf { it.seconds } / 60} min in total", color = ColMuted)
             }
         }
         if (list.isEmpty()) item { Text("No sessions yet. Go build one.", color = ColMuted, modifier = Modifier.padding(top = 12.dp)) }
         items(list, key = { it.ts }) { h ->
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = ColCard)) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(fmtDate.format(Instant.ofEpochMilli(h.ts).atZone(zone)), fontWeight = FontWeight.SemiBold)
-                        Text(
-                            (if (h.kind == "mobility") "Mobility" else "Workout") + (if (h.early) " · ended early" else ""),
-                            color = ColMuted, fontSize = 12.sp,
-                        )
+                Column(Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(fmtDate.format(Instant.ofEpochMilli(h.ts).atZone(zone)), fontWeight = FontWeight.SemiBold)
+                            Text(
+                                (if (h.kind == "mobility") "Mobility" else "Workout") + (if (h.early) " · ended early" else ""),
+                                color = ColMuted, fontSize = 12.sp,
+                            )
+                        }
+                        Text("${h.seconds / 60} min · ${h.exercises} ex", color = ColAccent)
                     }
-                    Text("${h.seconds / 60} min · ${h.exercises} ex", color = ColAccent)
+                    if (h.ids.isNotEmpty()) {
+                        Text("Back", color = ColMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                        FeltChips(h)
+                    }
                 }
             }
         }
@@ -518,7 +694,7 @@ private fun SettingsScreen(pad: PaddingValues) {
 
         SectionCard("CUES") {
             SwitchRow("Sounds", "Start, end, 3-2-1 countdown, water break", cfg.sound) { v -> st.update { it.copy(sound = v) } }
-            SwitchRow("Spoken announcements", "\"Next: Squat\", \"Switch sides\"", cfg.speech) { v -> st.update { it.copy(speech = v) } }
+            SwitchRow("Spoken announcements", "Always in English, whatever language the phone uses: \"Next: Squat\", \"Switch sides\". Needs an English voice installed (Android Settings, Text-to-speech).", cfg.speech) { v -> st.update { it.copy(speech = v) } }
             SwitchRow("Vibration", checked = cfg.vibrate) { v -> st.update { it.copy(vibrate = v) } }
         }
 

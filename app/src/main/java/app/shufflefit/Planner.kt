@@ -193,6 +193,18 @@ object Planner {
 
     fun build(cfg: Config, items: List<PlanItem>) = Session(items, steps(cfg, items))
 
+    fun refs(items: List<PlanItem>) = items.map { ItemRef(it.exercise.id, it.phase) }
+
+    /**
+     * Turns a stored plan back into items. Exercises that were removed from the library or that you have
+     * hidden since are dropped. [skipMain] leaves out the workout block (a flaring back day).
+     */
+    fun fromRefs(refs: List<ItemRef>, cfg: Config, skipMain: Boolean = false): List<PlanItem> =
+        refs.mapNotNull { r ->
+            if (r.id in cfg.blocked || (skipMain && r.phase == "main")) return@mapNotNull null
+            Library.byId(r.id)?.let { PlanItem(it, r.phase) }
+        }
+
     /** Gear needed anywhere in the session, so nothing has to be fetched mid-workout. */
     fun needs(items: List<PlanItem>, steps: List<Step>): List<Need> {
         val order = listOf("Exercise mat", "Dumbbells", "Kettlebell (8–10 kg)", "Sandbag (12–15 kg)", "Back extension bench", "Strap or towel", "Free wall space", "Water bottle")
