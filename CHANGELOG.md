@@ -1,6 +1,11 @@
 # Changelog
 
-Versions are named `versionName (versionCode)`. 0.1.3 and 0.1.4 were never uploaded to Play; their changes shipped in 0.1.5.
+Versions are named `versionName (versionCode)`. 0.1.3 and 0.1.4 were never uploaded to Play; their changes shipped in 0.1.5. 0.1.5 was uploaded to Internal testing.
+
+## 0.1.6 (7)
+- Link to the privacy policy in Settings → About, as Google Play requires.
+- Fuller health disclaimer in the app: not a medical device, and talk to a doctor or physiotherapist before exercising.
+- Privacy policy names the developer and states how long data is kept.
 
 ## 0.1.5 (6)
 - Progress tab (replaces History): totals, last 12 weeks, monthly back trend, variety. The streak is replaced by "weeks active".

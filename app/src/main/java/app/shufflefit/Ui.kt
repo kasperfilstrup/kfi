@@ -665,6 +665,8 @@ private fun LibraryScreen(pad: PaddingValues) {
 // ------------------------------------------------------------------------------------- progress
 private val ColSore = Color(0xFFE57373)
 
+private const val PRIVACY_URL = "https://kasperfilstrup.github.io/kfi/docs/privacy.html"
+
 @Composable
 private fun WeekBars(values: List<Int>) {
     val max = maxOf(1, values.max())
@@ -952,9 +954,12 @@ private fun SettingsScreen(pad: PaddingValues) {
 
         SectionCard("ABOUT") {
             Text(
-                "KFi - Shuffle Fitness is a personal workout timer, not medical advice. Move within comfortable limits and stop if something hurts.",
+                "KFi - Shuffle Fitness is a personal workout timer. It is not a medical device and does not diagnose, treat, cure or prevent any medical condition. " +
+                    "Talk to a doctor or physiotherapist before exercising, especially if you have a medical condition, and stop if something hurts.",
                 color = ColMuted, fontSize = 13.sp,
             )
+            val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+            TextButton(onClick = { uriHandler.openUri(PRIVACY_URL) }) { Text("Privacy policy") }
         }
     }
 }
