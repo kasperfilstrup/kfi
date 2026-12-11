@@ -6,7 +6,16 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import android.net.Uri
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.aspectRatio
@@ -120,6 +130,13 @@ private fun rememberNotifGate(): (() -> Unit) -> Unit {
     }
 }
 
+private fun plural(n: Int, one: String, many: String = one + "s") = "$n ${if (n == 1) one else many}"
+
+private fun fmtHm(sec: Int): String {
+    val m = (sec + 30) / 60
+    return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min"
+}
+
 private fun ago(ms: Long): String {
     val m = (System.currentTimeMillis() - ms) / 60000
     return when {
@@ -149,7 +166,7 @@ fun Root() {
 
 @Composable
 private fun MainTabs(tab: Int, onTab: (Int) -> Unit, onPreview: (List<PlanItem>) -> Unit) {
-    val labels = listOf("▶" to "Plan", "☰" to "Library", "◷" to "History", "⚙" to "Settings")
+    val labels = listOf("▶" to "Plan", "☰" to "Library", "◷" to "Progress", "⚙" to "Settings")
     Scaffold(
         containerColor = ColBg,
         bottomBar = {
@@ -554,14 +571,14 @@ private fun FinishView(run: RunState) {
         Spacer(Modifier.height(8.dp))
         Text("${fmt(run.elapsedTotal)} · $done ${if (done == 1) "exercise" else "exercises"}", color = ColMuted, fontSize = 18.sp)
         Spacer(Modifier.height(4.dp))
-        val streak = st.streakDays()
-        if (streak > 0) Text("$streak day streak", color = ColAccent, fontWeight = FontWeight.SemiBold)
+        val week = StatsCalc.compute(st.history).thisWeek
+        if (week > 0) Text("${plural(week, "session")} this week", color = ColAccent, fontWeight = FontWeight.SemiBold)
         if (entry != null && entry.ids.isNotEmpty()) {
             Spacer(Modifier.height(28.dp))
             Text("How did your back feel?", fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
             FeltChips(entry)
-            Text("Optional. You can also answer later in History.", color = ColMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            Text("Optional. You can also answer later in Progress.", color = ColMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             SaveFavouriteButton(entry, "Save this workout as a favourite")
         }
         Spacer(Modifier.height(28.dp))
@@ -645,26 +662,107 @@ private fun LibraryScreen(pad: PaddingValues) {
     }
 }
 
-// ------------------------------------------------------------------------------------- history
+// ------------------------------------------------------------------------------------- progress
+private val ColSore = Color(0xFFE57373)
+
+@Composable
+private fun WeekBars(values: List<Int>) {
+    val max = maxOf(1, values.max())
+    Row(Modifier.fillMaxWidth().height(96.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
+        values.forEach { v ->
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
+                if (v > 0) Text("$v", fontSize = 10.sp, color = ColMuted)
+                Box(
+                    Modifier.fillMaxWidth().height(if (v == 0) 3.dp else (64f * v / max).coerceAtLeast(8f).dp)
+                        .clip(RoundedCornerShape(3.dp)).background(if (v == 0) ColTrack else ColAccent),
+                )
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth()) {
+        Text("${values.size} weeks ago", color = ColMuted, fontSize = 11.sp)
+        Spacer(Modifier.weight(1f))
+        Text("this week", color = ColMuted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun FeelBar(m: MonthFeel) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(m.month.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH), Modifier.padding(end = 8.dp).width(36.dp), color = ColMuted, fontSize = 12.sp)
+        Row(Modifier.weight(1f).height(16.dp).clip(RoundedCornerShape(4.dp))) {
+            if (m.good > 0) Box(Modifier.weight(m.good.toFloat()).fillMaxSize().background(ColWater))
+            if (m.soso > 0) Box(Modifier.weight(m.soso.toFloat()).fillMaxSize().background(ColAccent))
+            if (m.sore > 0) Box(Modifier.weight(m.sore.toFloat()).fillMaxSize().background(ColSore))
+        }
+        Text("${m.total}", Modifier.padding(start = 8.dp).width(24.dp), color = ColMuted, fontSize = 12.sp, textAlign = TextAlign.End)
+    }
+}
+
+@Composable
+private fun StatsCards(x: Stats) {
+    val fmtDay = remember { DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH) }
+    SectionCard("SINCE YOU STARTED") {
+        Text(plural(x.sessions, "session"), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text("${fmtHm(x.totalSeconds)} trained" + (x.first?.let { " · since ${fmtDay.format(it)}" } ?: ""), color = ColMuted)
+        Text("Longest session: ${fmtHm(x.longestSeconds)}", color = ColMuted, fontSize = 13.sp)
+    }
+    Spacer(Modifier.height(0.dp))
+    SectionCard("LAST ${StatsCalc.WEEKS} WEEKS") {
+        WeekBars(x.weekly)
+        Text("Active in ${x.activeWeeks} of ${StatsCalc.WEEKS} weeks · best week: ${plural(x.bestWeek, "session")}")
+        Text(
+            "This month: ${plural(x.monthSessions, "session")}, ${fmtHm(x.monthSeconds)}" +
+                if (x.prevMonthSessions > 0) " (last month: ${x.prevMonthSessions}, ${fmtHm(x.prevMonthSeconds)})" else "",
+            color = ColMuted, fontSize = 13.sp,
+        )
+    }
+    SectionCard("YOUR BACK") {
+        if (x.rated < 5) {
+            Text("Rate how your back felt after your workouts and a trend will show up here.", color = ColMuted)
+        } else {
+            x.feel.forEach { FeelBar(it) }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf("Good" to ColWater, "So-so" to ColAccent, "Sore" to ColSore).forEach { (l, c) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.height(10.dp).width(10.dp).clip(RoundedCornerShape(2.dp)).background(c))
+                        Text(" $l", color = ColMuted, fontSize = 12.sp)
+                    }
+                }
+            }
+            if (x.goodRecent != null && x.goodBefore != null) {
+                Text(
+                    "Your back felt good after ${x.goodRecent}% of rated sessions in the last 30 days (${x.goodBefore}% in the 30 days before).",
+                    fontSize = 13.sp,
+                )
+            }
+        }
+    }
+    SectionCard("VARIETY") {
+        Text("Tried ${x.tried} of ${x.triable} exercises", fontWeight = FontWeight.SemiBold)
+        LinearProgressIndicator(progress = { x.tried / x.triable.toFloat() }, modifier = Modifier.fillMaxWidth(), color = ColAccent, trackColor = ColTrack)
+        if (x.mostDone.isNotEmpty()) {
+            Text("Most done: " + x.mostDone.joinToString(", ") { "${it.first.name} (${it.second}×)" }, color = ColMuted, fontSize = 13.sp)
+        }
+    }
+}
+
 @Composable
 private fun HistoryScreen(pad: PaddingValues) {
     val st = App.state
     val fmtDate = remember { DateTimeFormatter.ofPattern("EEE d MMM · HH:mm") }
     val zone = remember { ZoneId.systemDefault() }
+    val stats = remember(st.history) { StatsCalc.compute(st.history) }
     val list = st.history.reversed()
-    LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            Text("History", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            SoreFlagsCard()
-            Spacer(Modifier.height(8.dp))
-            SectionCard("STREAK") {
-                val streak = st.streakDays()
-                Text("$streak ${if (streak == 1) "day" else "days"}", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                Text("${st.history.size} sessions · ${st.history.sumOf { it.seconds } / 60} min in total", color = ColMuted)
-            }
+    LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Text("Progress", fontSize = 26.sp, fontWeight = FontWeight.Bold) }
+        if (stats.sessions == 0) {
+            item { SectionCard("YOUR PROGRESS") { Text("Your progress will show up here after your first workout.", color = ColMuted) } }
+        } else {
+            item { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { StatsCards(stats) } }
         }
-        if (list.isEmpty()) item { Text("No sessions yet. Go build one.", color = ColMuted, modifier = Modifier.padding(top = 12.dp)) }
+        item { SoreFlagsCard() }
+        if (list.isNotEmpty()) item { Text("Sessions", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp)) }
         items(list, key = { it.ts }) { h ->
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = ColCard)) {
                 Column(Modifier.padding(14.dp)) {
@@ -686,6 +784,131 @@ private fun HistoryScreen(pad: PaddingValues) {
                 }
             }
         }
+    }
+}
+
+// ------------------------------------------------------------------------------------- backup
+private fun describe(p: Backup.Parsed): String {
+    val fmt = DateTimeFormatter.ofPattern("d MMM yyyy HH:mm", java.util.Locale.ENGLISH)
+    val whenText = if (p.exportedAt > 0) fmt.format(Instant.ofEpochMilli(p.exportedAt).atZone(ZoneId.systemDefault())) else "an unknown date"
+    return "from $whenText with ${plural(p.history.size, "session")} and ${plural(p.favourites.size, "favourite")}"
+}
+
+@Composable
+private fun BackupCard() {
+    val st = App.state
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var message by remember { mutableStateOf<String?>(null) }
+    // A folder was just chosen and already holds a backup: ask what to do with it.
+    var found by remember { mutableStateOf<Pair<Uri, Backup.Parsed?>?>(null) }
+    // "Restore" tapped for the current folder: confirm before overwriting this phone's data.
+    var restoring by remember { mutableStateOf<Backup.Parsed?>(null) }
+    // The folder's existing backup is about to be overwritten with this phone's data: confirm separately.
+    var overwriting by remember { mutableStateOf<Uri?>(null) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                Backup.keepAccess(ctx, uri)
+                val text = withContext(Dispatchers.IO) { Backup.read(ctx, uri) }
+                if (text == null) {
+                    st.setBackupFolder(uri.toString())
+                    Backup.backUpNow()
+                    message = null
+                } else {
+                    found = uri to (try { Backup.parse(text) } catch (_: Backup.BackupException) { null })
+                }
+            } catch (e: Exception) {
+                message = e.message ?: "Couldn't use that folder."
+            }
+        }
+    }
+
+    SectionCard("BACKUP") {
+        val uriStr = st.backupUri
+        if (uriStr == null) {
+            Text(
+                "Keeps a plain JSON copy of your history, favourites and settings in a folder you choose, for example a Google Drive folder. " +
+                    "The app sends nothing anywhere itself; Drive does the syncing. On a new phone, choose the same folder to get everything back. " +
+                    "Tip: make a folder just for this (like \"ShuffleFit\"), because the app gets access to everything in the folder you pick.",
+                color = ColMuted, fontSize = 13.sp,
+            )
+            Button(onClick = { picker.launch(null) }, Modifier.fillMaxWidth()) { Text("Choose backup folder") }
+        } else {
+            val uri = remember(uriStr) { Uri.parse(uriStr) }
+            val name by produceState("…", uriStr) { value = withContext(Dispatchers.IO) { Backup.folderName(ctx, uri) } }
+            Text("Folder: $name", fontWeight = FontWeight.SemiBold)
+            val err = st.backupError
+            when {
+                err != null -> Text(err, color = ColSore, fontSize = 13.sp)
+                st.backupAt > 0 -> Text("Last backup: ${ago(st.backupAt)}. Updates automatically after each change.", color = ColMuted, fontSize = 13.sp)
+                else -> Text("Not backed up yet.", color = ColMuted, fontSize = 13.sp)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { Backup.backUpNow() }, Modifier.weight(1f)) { Text("Back up now") }
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            try {
+                                val text = withContext(Dispatchers.IO) { Backup.read(ctx, uri) }
+                                if (text == null) message = "No backup file in that folder yet."
+                                else { restoring = Backup.parse(text); message = null }
+                            } catch (e: Exception) { message = e.message ?: "Couldn't read the backup." }
+                        }
+                    },
+                    Modifier.weight(1f),
+                ) { Text("Restore…") }
+            }
+            Row {
+                TextButton(onClick = { picker.launch(null) }) { Text("Change folder") }
+                TextButton(onClick = { st.setBackupFolder(null) }) { Text("Stop backing up", color = ColMuted) }
+            }
+        }
+        message?.let { Text(it, color = ColSore, fontSize = 13.sp) }
+    }
+
+    found?.let { (uri, parsed) ->
+        AlertDialog(
+            onDismissRequest = { found = null },
+            title = { Text(if (parsed != null) "Backup found" else "File can't be read") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (parsed != null) "That folder already has a backup ${describe(parsed)}. Restore it onto this phone?"
+                        else "That folder has a ${Backup.FILE} that can't be read.",
+                    )
+                    TextButton(onClick = { overwriting = uri; found = null }) {
+                        Text("Overwrite it with this phone's data instead", color = ColMuted, fontSize = 13.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                if (parsed != null) TextButton(onClick = { st.replaceAll(parsed); st.setBackupFolder(uri.toString()); st.noteBackup(true, null); found = null }) { Text("Restore it") }
+            },
+            dismissButton = { TextButton(onClick = { found = null }) { Text("Cancel") } },
+        )
+    }
+
+    overwriting?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { overwriting = null },
+            title = { Text("Overwrite the backup?") },
+            text = { Text("The backup in that folder will be replaced by this phone's data, and the old backup can't be recovered from the app.") },
+            confirmButton = { TextButton(onClick = { st.setBackupFolder(uri.toString()); Backup.backUpNow(); overwriting = null }) { Text("Overwrite") } },
+            dismissButton = { TextButton(onClick = { overwriting = null }) { Text("Cancel") } },
+        )
+    }
+
+    restoring?.let { parsed ->
+        AlertDialog(
+            onDismissRequest = { restoring = null },
+            title = { Text("Restore this backup?") },
+            text = { Text("This replaces the history, favourites and settings on this phone with the backup ${describe(parsed)}.") },
+            confirmButton = { TextButton(onClick = { st.replaceAll(parsed); st.noteBackup(true, null); restoring = null }) { Text("Restore") } },
+            dismissButton = { TextButton(onClick = { restoring = null }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -724,6 +947,8 @@ private fun SettingsScreen(pad: PaddingValues) {
             Text("${cfg.blocked.size} hidden. Hide or restore single exercises in the Library tab.", color = ColMuted)
             if (cfg.blocked.isNotEmpty()) OutlinedButton(onClick = { st.update { it.copy(blocked = emptySet()) } }) { Text("Restore all") }
         }
+
+        BackupCard()
 
         SectionCard("ABOUT") {
             Text(

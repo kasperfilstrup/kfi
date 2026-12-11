@@ -2,6 +2,7 @@ package app.shufflefit
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.io.File
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -45,7 +46,37 @@ data class Config(
             .apply()
     }
 
+    fun toJson(): JSONObject = JSONObject()
+        .put("mainMin", mainMin).put("warmMin", warmMin).put("coolMin", coolMin)
+        .put("workSec", workSec).put("restSec", restSec)
+        .put("hydrateEvery", hydrateEvery).put("hydrateSec", hydrateSec).put("holdSec", holdSec)
+        .put("focus", focus)
+        .put("dumbbells", dumbbells).put("bench", bench).put("kettlebell", kettlebell).put("sandbag", sandbag)
+        .put("lowImpact", lowImpact)
+        .put("avoidSpine", JSONArray(avoidSpine.toList())).put("blocked", JSONArray(blocked.toList()))
+        .put("sound", sound).put("speech", speech).put("vibrate", vibrate)
+
     companion object {
+        /** Reads settings from a backup. Missing keys fall back to defaults and values are clamped to the ranges the sliders allow. */
+        fun fromJson(o: JSONObject): Config {
+            val d = Config()
+            fun strs(k: String): Set<String> = o.optJSONArray(k)?.let { a -> (0 until minOf(a.length(), 2000)).map { a.optString(it) }.filter { it.isNotBlank() && it.length <= 64 }.toSet() } ?: emptySet()
+            val focus = o.optString("focus", d.focus).takeIf { it in setOf("mixed", "core", "upper", "lower", "cardio") } ?: d.focus
+            return Config(
+                mainMin = o.optInt("mainMin", d.mainMin).coerceIn(0, 60), warmMin = o.optInt("warmMin", d.warmMin).coerceIn(0, 10),
+                coolMin = o.optInt("coolMin", d.coolMin).coerceIn(0, 15), workSec = o.optInt("workSec", d.workSec).coerceIn(20, 90),
+                restSec = o.optInt("restSec", d.restSec).coerceIn(10, 45), hydrateEvery = o.optInt("hydrateEvery", d.hydrateEvery).coerceIn(0, 10),
+                hydrateSec = o.optInt("hydrateSec", d.hydrateSec).coerceIn(10, 120), holdSec = o.optInt("holdSec", d.holdSec).coerceIn(20, 60),
+                focus = focus,
+                dumbbells = o.optBoolean("dumbbells", d.dumbbells), bench = o.optBoolean("bench", d.bench),
+                kettlebell = o.optBoolean("kettlebell", d.kettlebell), sandbag = o.optBoolean("sandbag", d.sandbag),
+                lowImpact = o.optBoolean("lowImpact", d.lowImpact),
+                avoidSpine = strs("avoidSpine").filter { it in setOf("flex", "ext", "twist", "hinge") }.toSet(),
+                blocked = strs("blocked"),
+                sound = o.optBoolean("sound", d.sound), speech = o.optBoolean("speech", d.speech), vibrate = o.optBoolean("vibrate", d.vibrate),
+            )
+        }
+
         fun load(sp: SharedPreferences): Config {
             val d = Config()
             return Config(
@@ -71,7 +102,13 @@ data class HistoryEntry(
     val ts: Long, val seconds: Int, val exercises: Int, val kind: String, val early: Boolean,
     val ids: List<String> = emptyList(), val felt: String = "",
     val phases: List<String> = emptyList(), // parallel to ids; empty on entries saved by older versions
+    val back: String = "",                  // the day's check-in when the workout ran: good | stiff | flare, "" on older entries
+    val skipped: List<String> = emptyList(), // exercises skipped during the session
 ) {
+    fun toJson(): JSONObject = JSONObject().put("ts", ts).put("sec", seconds).put("n", exercises).put("kind", kind)
+        .put("early", early).put("ids", JSONArray(ids)).put("felt", felt).put("ph", JSONArray(phases))
+        .put("back", back).put("skip", JSONArray(skipped))
+
     /** The exercises done, with their part of the session, ready to be saved as a favourite. */
     fun refs(): List<ItemRef> = ids.mapIndexedNotNull { i, id ->
         val e = Library.byId(id) ?: return@mapIndexedNotNull null
@@ -79,6 +116,36 @@ data class HistoryEntry(
         ItemRef(id, phase)
     }
 }
+
+private fun JSONArray?.strings(max: Int = 500): List<String> =
+    if (this == null) emptyList() else (0 until minOf(length(), max)).map { optString(it) }.filter { it.isNotBlank() && it.length <= 64 }
+
+/** Reads one history entry, or null if it makes no sense. Older versions stored fewer fields; those get defaults. */
+fun historyFromJson(o: JSONObject): HistoryEntry? {
+    val ts = o.optLong("ts", 0L)
+    if (ts <= 0L) return null
+    val ids = o.optJSONArray("ids").strings()
+    val ph = o.optJSONArray("ph").strings()
+    return HistoryEntry(
+        ts, o.optInt("sec", 0).coerceIn(0, 86400), o.optInt("n", 0).coerceIn(0, 1000),
+        o.optString("kind", "full").takeIf { it == "full" || it == "mobility" } ?: "full", o.optBoolean("early"),
+        ids = ids, felt = o.optString("felt", "").takeIf { it in setOf("good", "soso", "sore") } ?: "",
+        phases = if (ph.size == ids.size) ph else emptyList(),
+        back = o.optString("back", "").takeIf { it in setOf("good", "stiff", "flare") } ?: "",
+        skipped = o.optJSONArray("skip").strings(),
+    )
+}
+
+fun refsToJson(items: List<ItemRef>) = JSONArray().also { a ->
+    items.forEach { a.put(JSONObject().put("id", it.id).put("p", it.phase)) }
+}
+
+fun refsFromJson(a: JSONArray?): List<ItemRef> =
+    if (a == null) emptyList() else (0 until minOf(a.length(), 500)).mapNotNull {
+        val o = a.optJSONObject(it) ?: return@mapNotNull null
+        val id = o.optString("id"); val p = o.optString("p")
+        if (id.isBlank() || id.length > 64 || p !in setOf("warmup", "main", "cooldown")) null else ItemRef(id, p)
+    }
 
 /** An exercise in a stored plan: just its id and which part of the session it belongs to. */
 data class ItemRef(val id: String, val phase: String)
@@ -92,7 +159,9 @@ class SavedRun(val steps: List<Step>, val index: Int, val savedAt: Long)
 class SoreFlag(val exercise: Exercise, val sore: Int, val rated: Int)
 
 class AppState(ctx: Context) {
+    internal val appCtx: Context = ctx.applicationContext
     private val sp: SharedPreferences = ctx.getSharedPreferences("shufflefit", Context.MODE_PRIVATE)
+    private val historyFile = File(appCtx.filesDir, "history.json") // must come before `history` below, which reads it
 
     var cfg by mutableStateOf(Config.load(sp))
         private set
@@ -104,6 +173,7 @@ class AppState(ctx: Context) {
     fun update(f: (Config) -> Config) {
         cfg = f(cfg)
         cfg.save(sp)
+        Backup.markDirty()
     }
 
     // ---- daily "how is your back" check-in: good | stiff | flare
@@ -112,40 +182,48 @@ class AppState(ctx: Context) {
     private fun loadBack(): String =
         if (sp.getString("backDate", "") == today()) sp.getString("backVal", "good") ?: "good" else "good"
 
+    /** True when today's check-in was actually answered (otherwise [back] is just the default). */
+    fun backAnsweredToday(): Boolean = sp.getString("backDate", "") == today()
+
     fun chooseBack(v: String) {
         back = v
         sp.edit().putString("backDate", today()).putString("backVal", v).apply()
     }
 
-    // ---- history
+    // ---- history: one JSON file, no size cap (a session is a few hundred bytes)
     private fun loadHistory(): List<HistoryEntry> {
-        val raw = sp.getString("history", "[]") ?: "[]"
-        val arr = JSONArray(raw)
-        return List(arr.length()) {
-            val o = arr.getJSONObject(it)
-            val ids = o.optJSONArray("ids")
-            HistoryEntry(
-                o.getLong("ts"), o.getInt("sec"), o.getInt("n"), o.getString("kind"), o.optBoolean("early"),
-                ids = if (ids == null) emptyList() else List(ids.length()) { i -> ids.getString(i) },
-                felt = o.optString("felt", ""),
-                phases = o.optJSONArray("ph")?.let { a -> List(a.length()) { i -> a.getString(i) } } ?: emptyList(),
-            )
+        try {
+            if (historyFile.exists()) {
+                val arr = JSONArray(historyFile.readText())
+                return (0 until arr.length()).mapNotNull { historyFromJson(arr.getJSONObject(it)) }
+            }
+            // Versions up to 0.1.4 kept history in the preferences (capped at 500 entries): move it over once.
+            val legacy = sp.getString("history", null) ?: return emptyList()
+            val arr = JSONArray(legacy)
+            val list = (0 until arr.length()).mapNotNull { historyFromJson(arr.getJSONObject(it)) }
+            writeHistory(list)
+            sp.edit().remove("history").apply()
+            return list
+        } catch (_: Exception) {
+            return emptyList()
         }
+    }
+
+    private fun writeHistory(list: List<HistoryEntry>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(it.toJson()) }
+        val tmp = File(appCtx.filesDir, "history.json.tmp")
+        tmp.writeText(arr.toString())
+        if (!tmp.renameTo(historyFile)) { historyFile.delete(); tmp.renameTo(historyFile) }
     }
 
     private fun saveHistory() {
-        val arr = JSONArray()
-        history.forEach {
-            arr.put(
-                JSONObject().put("ts", it.ts).put("sec", it.seconds).put("n", it.exercises).put("kind", it.kind)
-                    .put("early", it.early).put("ids", JSONArray(it.ids)).put("felt", it.felt).put("ph", JSONArray(it.phases)),
-            )
-        }
-        sp.edit().putString("history", arr.toString()).apply()
+        writeHistory(history)
+        Backup.markDirty()
     }
 
     fun addHistory(e: HistoryEntry) {
-        history = (history + e).takeLast(500)
+        history = history + e
         saveHistory()
     }
 
@@ -183,22 +261,17 @@ class AppState(ctx: Context) {
     fun dismissFlag(id: String) {
         dismissedFlags = dismissedFlags + id
         sp.edit().putStringSet("dismissedFlags", dismissedFlags).apply()
+        Backup.markDirty()
     }
 
     // ---- last workout and favourites
-    private fun refsToJson(items: List<ItemRef>) = JSONArray().also { a ->
-        items.forEach { a.put(JSONObject().put("id", it.id).put("p", it.phase)) }
-    }
-
-    private fun refsFromJson(a: JSONArray?): List<ItemRef> =
-        if (a == null) emptyList() else List(a.length()) { ItemRef(a.getJSONObject(it).getString("id"), a.getJSONObject(it).getString("p")) }
-
     var lastPlan by mutableStateOf(refsFromJson(sp.getString("lastPlan", null)?.let { JSONArray(it) }))
         private set
 
     fun saveLastPlan(items: List<ItemRef>) {
         lastPlan = items
         sp.edit().putString("lastPlan", refsToJson(items).toString()).apply()
+        Backup.markDirty()
     }
 
     var favourites by mutableStateOf(loadFavourites())
@@ -216,6 +289,7 @@ class AppState(ctx: Context) {
         val arr = JSONArray()
         favourites.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("items", refsToJson(it.items))) }
         sp.edit().putString("favs", arr.toString()).apply()
+        Backup.markDirty()
     }
 
     fun addFavourite(name: String, items: List<ItemRef>) {
@@ -276,15 +350,47 @@ class AppState(ctx: Context) {
         get() = (sp.getString("lastIds", "") ?: "").split(",").filter { it.isNotBlank() }.toSet()
         set(v) { sp.edit().putString("lastIds", v.joinToString(",")).apply() }
 
-    fun streakDays(): Int {
-        val zone = ZoneId.systemDefault()
-        val days = history.map { Instant.ofEpochMilli(it.ts).atZone(zone).toLocalDate() }.toSet()
-        var d = LocalDate.now()
-        if (d !in days) d = d.minusDays(1)
-        var n = 0
-        while (d in days) { n++; d = d.minusDays(1) }
-        return n
+    // ---- backup folder (see Backup.kt)
+    var backupUri by mutableStateOf(sp.getString("backupUri", null))
+        private set
+    var backupAt by mutableStateOf(sp.getLong("backupAt", 0L))
+        private set
+    var backupError by mutableStateOf<String?>(null)
+        private set
+
+    fun setBackupFolder(uri: String?) {
+        backupUri = uri
+        backupError = null
+        sp.edit().apply { if (uri == null) remove("backupUri").remove("backupAt") else putString("backupUri", uri) }.apply()
+        if (uri == null) backupAt = 0L
     }
+
+    fun noteBackup(ok: Boolean, error: String?) {
+        if (ok) { backupAt = System.currentTimeMillis(); sp.edit().putLong("backupAt", backupAt).apply() }
+        backupError = if (ok) null else error
+    }
+
+    /** Replaces everything on this phone with the contents of a backup. */
+    fun replaceAll(p: Backup.Parsed) {
+        cfg = p.settings
+        cfg.save(sp)
+        history = p.history
+        writeHistory(history)
+        favourites = p.favourites
+        val favArr = JSONArray()
+        favourites.forEach { favArr.put(JSONObject().put("id", it.id).put("name", it.name).put("items", refsToJson(it.items))) }
+        sp.edit().putString("favs", favArr.toString()).apply()
+        lastPlan = p.lastPlan
+        sp.edit().putString("lastPlan", refsToJson(lastPlan).toString()).apply()
+        dismissedFlags = p.dismissedFlags
+        sp.edit().putStringSet("dismissedFlags", dismissedFlags).apply()
+        clearRun()
+    }
+
+    fun favouritesJson(): JSONArray = JSONArray().also { a ->
+        favourites.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name).put("items", refsToJson(it.items))) }
+    }
+
 }
 
 private const val RUN_EXPIRY_MS = 6 * 60 * 60 * 1000L
@@ -292,6 +398,8 @@ private const val RUN_EXPIRY_MS = 6 * 60 * 60 * 1000L
 object App {
     lateinit var state: AppState
         private set
+
+    fun stateOrNull(): AppState? = if (::state.isInitialized) state else null
 
     fun init(ctx: Context) {
         Library.load(ctx.applicationContext) // before AppState: a saved workout is rebuilt from library ids

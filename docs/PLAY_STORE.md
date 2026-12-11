@@ -33,7 +33,7 @@ Answer these truthfully; the values below match what the app does.
 | Ads | No, the app does not contain ads |
 | Content rating | Start the questionnaire. Email: use an address you are happy to have on file. Category: "Utility, productivity, communication or other" (check). Answer **No** to violence, sexual content, language, drugs, gambling, user-generated content and sharing of location. Expected rating: Everyone / PEGI 3 |
 | Target audience | **18 and over** (keeps the app out of the Families policy) |
-| Data safety | "Does your app collect or share any of the required user data types?" → **No**. Then confirm the privacy policy URL. All data stays on the device and the app has no Internet permission |
+| Data safety | "Does your app collect or share any of the required user data types?" → **No**. Then confirm the privacy policy URL. All data stays on the device and the app has no Internet permission. (The optional backup folder is written by the user, through the system folder picker, so it is not collection or sharing by the developer) |
 | Government app | No |
 | Financial features | None |
 | Health apps (check) | If asked, choose the fitness/activity category. The app does not use Health Connect and reads no health data |

@@ -16,4 +16,9 @@ class MainActivity : ComponentActivity() {
         )
         setContent { ShuffleFitTheme { Root() } }
     }
+
+    override fun onStop() {
+        Backup.flush()
+        super.onStop()
+    }
 }

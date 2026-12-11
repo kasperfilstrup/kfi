@@ -340,7 +340,8 @@ class Runner(
             .map { it.value }
         val doneIds = done.map { it.exercise.id }
         val kind = if (steps.any { it.phase == "main" }) "full" else "mobility"
-        App.state.addHistory(HistoryEntry(System.currentTimeMillis(), if (early) el.toInt() else total, doneIds.size, kind, early, doneIds, phases = done.map { it.phase }))
+        App.state.addHistory(HistoryEntry(System.currentTimeMillis(), if (early) el.toInt() else total, doneIds.size, kind, early, doneIds, phases = done.map { it.phase },
+            back = if (App.state.backAnsweredToday()) App.state.back else "", skipped = skipped.sorted().map { steps[it].exercise.id }))
         App.state.clearRun()
         if (!early) {
             App.state.lastIds = steps.filter { it.kind == Kind.WORK && it.phase == "main" }.map { it.exercise.id }.toSet()
